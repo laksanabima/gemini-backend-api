@@ -28,7 +28,7 @@ function createUpload(allowedMimeTypes) {
 
 const imageUpload = createUpload(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const documentUpload = createUpload(['application/pdf', 'text/plain']);
-const audioUpload = createUpload(['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/aiff', 'audio/aac', 'audio/ogg', 'audio/flac']);
+const audioUpload = createUpload(['audio/mpeg', 'audio/mpeg4', 'audio/mp3', 'audio/wav', 'audio/aiff', 'audio/aac', 'audio/ogg', 'audio/flac', 'audio/m4a', 'audio/webm', 'audio/amr', 'audio/opus', 'audio/3gpp', 'audio/3gpp2']);
 
 router.post('/generate-text', generateText);
 router.post('/generate-from-image', imageUpload.single('image'), generateFromImage);
