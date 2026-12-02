@@ -71,6 +71,80 @@ Here’s how a typical request is handled, using `POST /generate-text` as an exa
     ```
     The server will start, and you'll see a message like: `Server ready on http://localhost:8089`.
 
+## Deploy Aman ke Production
+
+Gunakan prosedur ini di server Linux dari direktori repository. Aplikasi memerlukan Node.js 20 atau lebih baru. Jangan menimpa `.env` production; file tersebut tidak boleh dimasukkan ke Git. File lokal/untracked seperti `tmp-ui-test.mjs` juga jangan dihapus dengan `git clean`.
+
+### Persiapan di repository
+
+`package-lock.json` harus ikut di-commit bersama perubahan `package.json`. Lockfile memastikan dependency yang dipasang di server konsisten; jangan mengabaikannya atau hanya mengandalkan `node_modules` yang sudah ada.
+
+Pada deploy pertama yang mulai melacak `package-lock.json`, file lama di server masih berstatus ignored dan dapat membuat `git pull` menolak menimpanya. Sebelum deploy pertama itu, pindahkan file tersebut ke luar repository sebagai backup:
+```bash
+mv package-lock.json "$HOME/package-lock.json.backup-$(date +%Y%m%d%H%M%S)"
+```
+Lakukan langkah ini hanya sekali; setelah lockfile sudah dilacak Git, jangan pindahkan lagi.
+
+### Prosedur update
+
+1. Periksa perubahan lokal dan simpan commit yang sedang berjalan untuk kebutuhan rollback:
+   ```bash
+   cd /path/ke/gemini-backend-api
+   git status --short
+   git rev-parse HEAD
+   ```
+   Jika ada perubahan lokal yang tidak dikenal, berhenti dan tinjau terlebih dahulu. Jangan memakai `git reset --hard` atau `git clean` untuk memaksakan update.
+
+2. Ambil dan tinjau perubahan sebelum fast-forward:
+   ```bash
+   git fetch origin
+   git log --oneline HEAD..origin/main
+   git pull --ff-only origin main
+   ```
+   `--ff-only` mencegah merge otomatis pada branch production.
+
+3. Pastikan versi Node.js dan periksa sintaks JavaScript:
+   ```bash
+   node --version
+   node --check index.js
+   find src -type f -name '*.js' -exec node --check {} \;
+   ```
+
+4. Jika `package.json` atau `package-lock.json` berubah, pasang dependency dari lockfile:
+   ```bash
+   npm ci --omit=dev
+   ```
+   `npm ci` mengganti isi `node_modules`; lakukan pada maintenance window atau di direktori release baru agar proses yang sedang melayani request tidak terganggu. Jika hanya file source yang berubah, langkah ini tidak diperlukan.
+
+5. Restart aplikasi melalui process manager yang memang sudah digunakan server—jangan menjalankan `node index.js` sebagai proses kedua. Contoh, sesuaikan nama service/app:
+   ```bash
+   sudo systemctl restart gemini-backend-api
+   sudo systemctl status gemini-backend-api --no-pager
+   sudo journalctl -u gemini-backend-api -n 50 --no-pager
+   ```
+   Atau jika server memakai PM2:
+   ```bash
+   pm2 reload gemini-backend-api
+   pm2 status
+   pm2 logs gemini-backend-api --lines 50
+   ```
+
+6. Verifikasi homepage melalui domain production dan periksa log. Untuk memeriksa middleware API tanpa memanggil Gemini, request tanpa `x-api-key` seharusnya menghasilkan `401`:
+   ```bash
+   curl -fsS https://domain-anda/
+   curl -i -X POST https://domain-anda/generate-text \
+     -H "Content-Type: application/json" \
+     -d '{"prompt":"deployment check"}'
+   ```
+
+Catat hash commit sebelum update. Jika perlu rollback ke versi tersebut, pastikan tidak ada perubahan lokal, lalu:
+```bash
+git switch --detach <hash-sebelumnya>
+# Jika lockfile/dependency berubah di deploy yang gagal:
+npm ci --omit=dev
+```
+Restart process manager dan periksa log. Setelah rollback, checkout kembali branch deployment sebelum update berikutnya (`git switch main`).
+
 ## Homepage
 
 Opening the base URL (`GET /`) serves `public/index.html`, a public landing page styled with Tailwind CSS that documents the service and its endpoints. It is registered as static content **before** the API key middleware, so it does not require the `x-api-key` header. All API endpoints remain protected.
